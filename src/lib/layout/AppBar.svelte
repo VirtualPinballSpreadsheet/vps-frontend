@@ -47,6 +47,9 @@
 	// toggle is meaningless there. It applies once a search/filters put us
 	// on a mode route (or we're already on one).
 	$: listShown = $isSearchActive || modeRoutes.includes($page.url.pathname.slice(1));
+	// My Lists has its own table search; the global search would just
+	// navigate away, so mute it there.
+	$: onMyLists = $page.url.pathname.startsWith('/curated');
 	const drawerStore = getDrawerStore();
 	const onOpenDrawer = () => {
 		drawerStore?.open();
@@ -105,10 +108,18 @@
 		</div>
 	</svelte:fragment>
 	<div class="p-0 md:px-4 flex items-center gap-4 text-xs md:text-sm">
-		<div class="input-group input-group-divider grid-cols-[1fr_auto] md:grid-cols-[auto_1fr_auto]">
+		<div
+			class="input-group input-group-divider grid-cols-[1fr_auto] md:grid-cols-[auto_1fr_auto]"
+			class:opacity-40={onMyLists}
+			title={onMyLists ? 'Use the list search on this page' : ''}
+		>
 			<div class="input-group-shim !hidden md:!flex"><Fa icon={faSearch} /></div>
-			<input type="search" placeholder="Search..." bind:value={$query} />
-			<select class="select rounded-l-none text-xs md:text-sm" bind:value={$mode}>
+			<input type="search" placeholder="Search..." bind:value={$query} disabled={onMyLists} />
+			<select
+				class="select rounded-l-none text-xs md:text-sm"
+				bind:value={$mode}
+				disabled={onMyLists}
+			>
 				{#each modes as mode}
 					<option value={mode[0]}>{mode[1].name}</option>
 				{/each}
@@ -118,6 +129,8 @@
 		<button
 			class="flex btn hover:variant-soft-primary btn-icon"
 			class:variant-filled-primary={$filterActive}
+			disabled={onMyLists}
+			class:opacity-40={onMyLists}
 			on:click={() => ($filterActive = !$filterActive)}
 		>
 			<Fa icon={faFilter} />

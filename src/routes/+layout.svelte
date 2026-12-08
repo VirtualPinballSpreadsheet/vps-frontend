@@ -26,6 +26,7 @@
 	import { User } from '$lib/stores/UserStore';
 	import ResizeObserver from '$lib/components/resizeObserver.svelte';
 	import ContextMenu from '$lib/components/ContextMenu.svelte';
+	import CsvDropImport from '$lib/components/CsvDropImport.svelte';
 	import { importShareLink } from '$lib/helper/shareSearch';
 
 	storePopup.set({ computePosition, autoUpdate, offset, shift, flip, arrow });
@@ -70,6 +71,7 @@
 	<slot />
 </AppShell>
 <ContextMenu />
+<CsvDropImport />
 
 <!-- Global -->
 
