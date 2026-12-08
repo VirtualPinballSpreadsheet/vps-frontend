@@ -67,7 +67,9 @@ const defaultSort = (query: string): SortBy => (query ? 'search' : 'lastUpdated'
 export const shareStateToParams = (s: ShareState): URLSearchParams => {
 	const p = new URLSearchParams();
 	if (s.query) p.set(PARAMS.query, s.query);
-	if (s.sortBy !== defaultSort(s.query)) p.set(PARAMS.sort, s.sortBy);
+	// 'list' order is the local user's own "My List" (localStorage) — a
+	// recipient cannot resolve it, so the link falls back to the default sort.
+	if (s.sortBy !== defaultSort(s.query) && s.sortBy !== 'list') p.set(PARAMS.sort, s.sortBy);
 	if (s.year) p.set(PARAMS.year, s.year.join('-'));
 	if (s.players) p.set(PARAMS.players, s.players.join('-'));
 	// Negated lists carry a leading '!', e.g. manufacturer=!Bally,Williams

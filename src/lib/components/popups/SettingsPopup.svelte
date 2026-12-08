@@ -52,6 +52,11 @@
 				Bookmarks
 			</li></a
 		>
+		<a href="/curated"
+			><li class="select-none cursor-pointer p-4 hover:bg-surface-hover-token text-sm">
+				My Lists
+			</li></a
+		>
 		<!-- <a href="/tournaments"
 			><li class="select-none cursor-pointer p-4 hover:bg-surface-hover-token text-sm">
 				Tournaments

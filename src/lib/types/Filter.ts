@@ -96,28 +96,32 @@ export type SortBy =
 	| 'nameASC'
 	| 'nameDSC'
 	| 'designerASC'
-	| 'designerDSC';
+	| 'designerDSC'
+	// the user's chosen "My List" (see Search.listSort): filters results to
+	// the list's games and orders them by the list's tier order. Not part of
+	// sortOptions — the comparison needs the live list, so SearchStore
+	// handles it as a final pipeline stage instead of a comparator.
+	| 'list';
 
 const sortUpdatedGames = (a: Game, b: Game) => {
 	return (b.lastCreatedAt || b.updatedAt) - (a.lastCreatedAt || a.updatedAt);
-}
+};
 
 const sortUpdatedFiles = (a: FileUpload, b: FileUpload) => {
 	return (b.createdAt || 0) - (a.createdAt || 0);
-}
+};
 
 const sortYear = (a: Game, b: Game) => {
-	return ((a.year || 0) - (b.year || 0)) || sortName(a, b);
-}
+	return (a.year || 0) - (b.year || 0) || sortName(a, b);
+};
 
 const sortName = (a: Game, b: Game) => {
 	return (a.name || '').localeCompare(b.name || '');
-}
+};
 
 const sortDesigner = (a: Game, b: Game, missing: string) => {
-	return ((a.designers?.[0] || missing).localeCompare(b.designers?.[0] || missing)) ||
-		sortName(a, b);
-}
+	return (a.designers?.[0] || missing).localeCompare(b.designers?.[0] || missing) || sortName(a, b);
+};
 
 export const sortOptions: {
 	name: string;
@@ -125,49 +129,94 @@ export const sortOptions: {
 	compareGames: (a: Game, b: Game) => number;
 	compareFiles: (af: FileUpload, ag: Game, bf: FileUpload, bg: Game) => number;
 }[] = [
-		{
-			name: "Search Relevance", sortBy: 'search',
-			compareGames: (a, b) => { return sortUpdatedGames(a, b) },
-			compareFiles: (af, ag, bf, bg) => { return sortUpdatedFiles(af, bf) }
+	{
+		name: 'Search Relevance',
+		sortBy: 'search',
+		compareGames: (a, b) => {
+			return sortUpdatedGames(a, b);
 		},
-		{
-			name: "Last Updated", sortBy: 'lastUpdated',
-			compareGames: (a, b) => { return sortUpdatedGames(a, b) },
-			compareFiles: (af, ag, bf, bg) => { return sortUpdatedFiles(af, bf) }
+		compareFiles: (af, ag, bf, bg) => {
+			return sortUpdatedFiles(af, bf);
+		}
+	},
+	{
+		name: 'Last Updated',
+		sortBy: 'lastUpdated',
+		compareGames: (a, b) => {
+			return sortUpdatedGames(a, b);
 		},
-		{
-			name: "Least Updated", sortBy: 'leastUpdated',
-			compareGames: (a, b) => { return sortUpdatedGames(b, a) },
-			compareFiles: (af, ag, bf, bg) => { return sortUpdatedFiles(bf, af) }
+		compareFiles: (af, ag, bf, bg) => {
+			return sortUpdatedFiles(af, bf);
+		}
+	},
+	{
+		name: 'Least Updated',
+		sortBy: 'leastUpdated',
+		compareGames: (a, b) => {
+			return sortUpdatedGames(b, a);
 		},
-		{
-			name: "Year Ascending", sortBy: 'yearASC',
-			compareGames: (a, b) => { return sortYear(a, b) },
-			compareFiles: (af, ag, bf, bg) => { return sortYear(ag, bg) || sortUpdatedFiles(af, bf) }
+		compareFiles: (af, ag, bf, bg) => {
+			return sortUpdatedFiles(bf, af);
+		}
+	},
+	{
+		name: 'Year Ascending',
+		sortBy: 'yearASC',
+		compareGames: (a, b) => {
+			return sortYear(a, b);
 		},
-		{
-			name: "Year Descending", sortBy: 'yearDSC',
-			compareGames: (a, b) => { return sortYear(b, a) },
-			compareFiles: (af, ag, bf, bg) => { return sortYear(bg, ag) || sortUpdatedFiles(af, bf)}
+		compareFiles: (af, ag, bf, bg) => {
+			return sortYear(ag, bg) || sortUpdatedFiles(af, bf);
+		}
+	},
+	{
+		name: 'Year Descending',
+		sortBy: 'yearDSC',
+		compareGames: (a, b) => {
+			return sortYear(b, a);
 		},
-		{
-			name: "Name A-Z", sortBy: 'nameASC',
-			compareGames: (a, b) => { return sortName(a, b) },
-			compareFiles: (af, ag, bf, bg) => { return sortName(ag, bg) || sortUpdatedFiles(af, bf) }
+		compareFiles: (af, ag, bf, bg) => {
+			return sortYear(bg, ag) || sortUpdatedFiles(af, bf);
+		}
+	},
+	{
+		name: 'Name A-Z',
+		sortBy: 'nameASC',
+		compareGames: (a, b) => {
+			return sortName(a, b);
 		},
-		{
-			name: "Name Z-A", sortBy: 'nameDSC',
-			compareGames: (a, b) => { return sortName(b, a) },
-			compareFiles: (af, ag, bf, bg) => { return sortName(bg, ag) || sortUpdatedFiles(af, bf) }
+		compareFiles: (af, ag, bf, bg) => {
+			return sortName(ag, bg) || sortUpdatedFiles(af, bf);
+		}
+	},
+	{
+		name: 'Name Z-A',
+		sortBy: 'nameDSC',
+		compareGames: (a, b) => {
+			return sortName(b, a);
 		},
-		{
-			name: "Designer A-Z", sortBy: 'designerASC',
-			compareGames: (a, b) => { return sortDesigner(a, b, 'zzz') },
-			compareFiles: (af, ag, bf, bg) => { return sortDesigner(ag, bg, 'zzz') || sortUpdatedFiles(af, bf) }
+		compareFiles: (af, ag, bf, bg) => {
+			return sortName(bg, ag) || sortUpdatedFiles(af, bf);
+		}
+	},
+	{
+		name: 'Designer A-Z',
+		sortBy: 'designerASC',
+		compareGames: (a, b) => {
+			return sortDesigner(a, b, 'zzz');
 		},
-		{
-			name: "Designer Z-A", sortBy: 'designerDSC',
-			compareGames: (a, b) => { return sortDesigner(b, a, '@@@') },
-			compareFiles: (af, ag, bf, bg) => { return sortDesigner(bg, ag, '@@@') || sortUpdatedFiles(af, bf) }
+		compareFiles: (af, ag, bf, bg) => {
+			return sortDesigner(ag, bg, 'zzz') || sortUpdatedFiles(af, bf);
+		}
+	},
+	{
+		name: 'Designer Z-A',
+		sortBy: 'designerDSC',
+		compareGames: (a, b) => {
+			return sortDesigner(b, a, '@@@');
 		},
-	]
+		compareFiles: (af, ag, bf, bg) => {
+			return sortDesigner(bg, ag, '@@@') || sortUpdatedFiles(af, bf);
+		}
+	}
+];

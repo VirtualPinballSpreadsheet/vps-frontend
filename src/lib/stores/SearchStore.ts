@@ -7,18 +7,36 @@ import type { SortBy, Mode, ChipFilterState } from '$lib/types/Filter';
 import { sortOptions } from '$lib/types/Filter';
 import { isUrlQuery, isIdQuery, urlLookup, idLookup } from '$lib/helper/directSearch';
 import { matchList, matchSingle, matchTableFeatures } from '$lib/helper/filterMatch';
+import { TableLists } from './TableListStore';
+import { applyListOrder, buildListOrder } from '$lib/helper/listOrder';
 
 // -------- STORES -----------------------------------------------------------------------
 
 const sortBy = writable<SortBy>('lastUpdated');
 
+// The selected "My List" (id into TableLists). While set — paired with
+// sortBy 'list' — the pipeline narrows results to the list's games and
+// orders them by the list's tier order (see listFilterStore below).
+const listSort = writable<string | undefined>(undefined);
+
+// Choosing any regular sort option implicitly deselects the list.
+sortBy.subscribe(($v) => {
+	if ($v !== 'list' && get(listSort)) listSort.set(undefined);
+});
+
+const selectListSort = (listId: string | undefined) => {
+	listSort.set(listId);
+	if (listId) sortBy.set('list');
+	else if (get(sortBy) === 'list') sortBy.set('lastUpdated');
+};
+
 const sortedDbStore = derived([DB.dbStore, sortBy], ([$db, sortBy]) => {
-	const sortOption = sortOptions.find(element => element.sortBy == sortBy) || sortOptions[0];
+	const sortOption = sortOptions.find((element) => element.sortBy == sortBy) || sortOptions[0];
 	return Object.values($db).sort(sortOption.compareGames);
 });
 
 const sortedFilesStore = derived([DB.dbStore, sortBy], ([$db, sortBy]) => {
-	const sortOption = sortOptions.find(element => element.sortBy == sortBy) || sortOptions[0];
+	const sortOption = sortOptions.find((element) => element.sortBy == sortBy) || sortOptions[0];
 	const games = Object.values($db);
 	const res: { [K in (typeof fileTypes)[number]]?: FileUpload[] } = {};
 	for (const fileType of fileTypes) {
@@ -106,19 +124,18 @@ const debouncedQuery = derived<Writable<string>, string>(query, ($q, set) => {
 });
 
 const isSearchActive = derived(
-	[debouncedQuery, players, manufacturer, features, author, theme, year, filterActive],
-	([$q, $players, $manufacturer, $features, $author, $theme, $year, $filterActive]) => {
+	[debouncedQuery, players, manufacturer, features, author, theme, year, filterActive, listSort],
+	([$q, $players, $manufacturer, $features, $author, $theme, $year, $filterActive, $listSort]) => {
 		return (
 			$q ||
+			Boolean($listSort) ||
 			($filterActive &&
-				(
-					$players.active ||
+				($players.active ||
 					$manufacturer.active ||
 					$features.active ||
 					$theme.active ||
 					$author.active ||
-					$year.active
-				))
+					$year.active))
 		);
 	}
 );
@@ -137,7 +154,6 @@ query.subscribe(($query) => {
 	}
 });
 
-
 // -------- MINISEARCH -----------------------------------------------------------------------
 
 const COMBINE_WORDS = /[ -]/g;
@@ -147,7 +163,6 @@ const COMBINE_WORDS = /[ -]/g;
 const minisearch = new MiniSearch<Game>({
 	fields: ['name', 'nospace-name', 'manufacturer', 'designers', ...fileTypes],
 	extractField: (document: any, fieldName) => {
-
 		// handle names like count-down and dragon ball/dragon-ball/dragonball
 		if (fieldName == 'nospace-name') {
 			if (document.name.includes(' ') || document.name.includes('-')) {
@@ -245,60 +260,63 @@ const miniSearchStore = derived([DB.dbStore], ([$db]) => {
 });
 
 // Search results
-const minisearchResultsStore = derived([debouncedQuery, sortedDbStore, mode, miniSearchStore], ([$q, $db, $mode, $minisearch]) => {
-	if (!$q) return;
-	const text = $q.toLowerCase();
-	const terms = MiniSearch.getDefault('tokenize')(text);
-	let combineWith;
-	let queries;
+const minisearchResultsStore = derived(
+	[debouncedQuery, sortedDbStore, mode, miniSearchStore],
+	([$q, $db, $mode, $minisearch]) => {
+		if (!$q) return;
+		const text = $q.toLowerCase();
+		const terms = MiniSearch.getDefault('tokenize')(text);
+		let combineWith;
+		let queries;
 
-	// a query for "dragon ball" will search for (dragon AND ball) OR (dragonball)
-	if (text.includes(' ')) {
-		combineWith = 'OR';
-		queries = [
-			{
-				queries: terms,
-				combineWith: 'AND'
+		// a query for "dragon ball" will search for (dragon AND ball) OR (dragonball)
+		if (text.includes(' ')) {
+			combineWith = 'OR';
+			queries = [
+				{
+					queries: terms,
+					combineWith: 'AND'
+				},
+				{
+					queries: [text.replaceAll(' ', '')],
+					combineWith: 'AND'
+				}
+			];
+		} else {
+			// (this should only be a single term)
+			combineWith = 'AND';
+			queries = terms;
+		}
+
+		// search should not include authors (there is filtering for this) from
+		// random file categories
+		const matchFileType = $mode == 'game' ? 'tableFiles' : $mode;
+		const fields = ['name', 'nospace-name', 'manufacturer', 'designers', matchFileType];
+
+		const res = $minisearch.search({
+			fields: fields,
+			prefix: (term, index, terms) => {
+				// special handling for "ball" as it matches too many
+				// things like "bally"
+				if (term == 'ball') {
+					return false;
+				}
+				return true;
 			},
-			{
-				queries: [text.replaceAll(' ', '')],
-				combineWith: 'AND'
-			}
-		];
-	} else {
-		// (this should only be a single term)
-		combineWith = 'AND';
-		queries = terms;
+			fuzzy: (term, index, terms) => {
+				// special handling for "ball" as it matches too many
+				// things like "bally"
+				if (term == 'ball') {
+					return false;
+				}
+				return 0.2;
+			},
+			combineWith: combineWith,
+			queries: queries
+		});
+		return res;
 	}
-
-	// search should not include authors (there is filtering for this) from
-	// random file categories
-	const matchFileType = $mode == 'game' ? 'tableFiles' : $mode;
-	const fields = ['name', 'nospace-name', 'manufacturer', 'designers', matchFileType];
-
-	const res = $minisearch.search({
-		fields: fields,
-		prefix: ((term, index, terms) => {
-			// special handling for "ball" as it matches too many
-			// things like "bally"
-			if (term == 'ball') {
-				return false;
-			}
-			return true;
-		}),
-		fuzzy: ((term, index, terms) => {
-			// special handling for "ball" as it matches too many
-			// things like "bally"
-			if (term == 'ball') {
-				return false;
-			}
-			return 0.2;
-		}),
-		combineWith: combineWith,
-		queries: queries
-	});
-	return res;
-});
+);
 
 // Direct lookup by URL or id. Returns undefined when the query is a normal
 // text search (so the minisearch pipeline runs), or the matching games/files
@@ -375,7 +393,7 @@ const modeSearchResults = derived(
 			// already in search relevance order
 		} else {
 			// sort the file result
-			const sortOption = sortOptions.find(element => element.sortBy == $sortBy) || sortOptions[0];
+			const sortOption = sortOptions.find((element) => element.sortBy == $sortBy) || sortOptions[0];
 			res.sort((a, b) => {
 				//@ts-ignore
 				const ag = $db[a.game.id] || EmptyGame;
@@ -392,6 +410,8 @@ const modeSearchResults = derived(
 const resetFilters = () => {
 	query.set('');
 	filterActive.set(false);
+	listSort.set(undefined);
+	if (get(sortBy) === 'list') sortBy.set('lastUpdated');
 };
 
 // FILTERS
@@ -411,15 +431,16 @@ const genericFilter = (arr: FileUpload[] | Game[], filter: (game: Game) => boole
 	}
 };
 
-
 const yearFilterStore = derived(
 	[filterActive, year, modeSearchResults],
 	([$filterActive, $filter, $db]) => {
 		if (!$filterActive || !$filter.active || !$db?.length) return $db;
-		return genericFilter($db, (game) =>
-			typeof game.year === 'number' &&
-			game.year >= $filter.value[0] &&
-			game.year <= $filter.value[1]
+		return genericFilter(
+			$db,
+			(game) =>
+				typeof game.year === 'number' &&
+				game.year >= $filter.value[0] &&
+				game.year <= $filter.value[1]
 		);
 	}
 );
@@ -431,8 +452,8 @@ const playerFilterStore = derived(
 		return genericFilter($db, (game) =>
 			Boolean(
 				game.players !== undefined &&
-				game.players >= $filter.value[0] &&
-				game.players <= $filter.value[1]
+					game.players >= $filter.value[0] &&
+					game.players <= $filter.value[1]
 			)
 		);
 	}
@@ -494,7 +515,44 @@ const featureFilterStore = derived(
 	}
 );
 
-const finalResultsStore = featureFilterStore;
+// MY LIST -----------------------------------------------------------------------
+
+// List key -> position, or undefined while no list is selected. Keyed by
+// TABLE id on the Tables mode (a result item and a list entry are the same
+// table), by GAME id everywhere else (the entry's owning game matches).
+// Recomputed when the lists (e.g. edited on /curated) or the db change.
+const listOrder = derived(
+	[listSort, mode, TableLists.listsStore, DB.dbStore],
+	([$listId, $mode, $lists, $db]) => {
+		if (!$listId) return undefined;
+		const list = $lists?.find((l) => l.id === $listId);
+		if (!list) return undefined;
+		return buildListOrder(
+			list,
+			Object.values($db) as Game[],
+			$mode === 'tableFiles' ? 'tableId' : 'gameId'
+		);
+	}
+);
+
+// Final stage, after every other filter: search and filters keep working
+// normally, this only narrows the survivors to the list and re-sorts them
+// into list order.
+const listFilterStore = derived(
+	[listOrder, mode, featureFilterStore],
+	([$order, $mode, $items]) => {
+		if (!$order || !$items?.length) return $items;
+		// Tables mode items are TableFiles whose own id is the list entry; game
+		// items ARE the game; other file modes key on the owning game.
+		const keyOf =
+			$mode === 'game' || $mode === 'tableFiles'
+				? (item: any) => item.id
+				: (item: any) => item.game?.id ?? item.id;
+		return applyListOrder($items as (Game | FileUpload)[], $order, keyOf);
+	}
+);
+
+const finalResultsStore = listFilterStore;
 
 export const Search = {
 	resetFilters,
@@ -513,5 +571,7 @@ export const Search = {
 	designers,
 	features,
 	sortBy,
+	listSort,
+	selectListSort,
 	isSearchActive
 };
